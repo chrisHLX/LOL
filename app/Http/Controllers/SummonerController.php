@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use App\Services\AiService;
+use App\Models\Champion;
 
 class SummonerController extends Controller
 {
@@ -58,7 +59,7 @@ class SummonerController extends Controller
         ]);
     }
 
-        public function handleForm2(Request $request)
+    public function handleForm2(Request $request)
         {
             $request->validate([
                 'summoner_name' => 'required|string|max:255',
@@ -89,10 +90,11 @@ class SummonerController extends Controller
             
 
             $accountData = $response->json();
-            return $this->getCurrentGame($accountData['puuid']);
+            $rank = $this->getRank($accountData['puuid']);
+            return $this->getCurrentGame($accountData['puuid'], $rank);
         }
 
-    private function getCurrentGame($puuid)
+    private function getCurrentGame($puuid, $rank)
     {
 
         $riotKey = env('RIOT_API_KEY');
@@ -110,7 +112,7 @@ class SummonerController extends Controller
                 'body' => $response->body(),
             ]);
         }
-
+        $champions = Champion::all()->keyBy('champion_id');
         $gameData = $response->json();
   
         if (empty($gameData)) {
@@ -118,7 +120,7 @@ class SummonerController extends Controller
         }
 
     // Return view with gameData as a named variable
-    return view('summoner.current_match', ['gameData' => $gameData]);
+    return view('summoner.current_match', ['gameData' => $gameData, 'champions' => $champions, 'rank' => $rank]);
     }
 
     public function getMatchHistory($puuid)
@@ -197,6 +199,23 @@ class SummonerController extends Controller
             'response' => $content,
             'matchId' => $matchData['metadata']['matchId'],
         ]);
+    }
+
+    private function getRank($puuid)
+    {
+        $riotKey = env('RIOT_API_KEY');
+        $platform = 'oc1'; // Adjust this if needed
+
+        $response = Http::withHeaders([
+            'X-Riot-Token' => $riotKey
+        ])->get("https://{$platform}.api.riotgames.com/lol/league/v4/entries/by-puuid/{$puuid}");
+
+        if (!$response->successful()) {
+            return null; // Handle error appropriately
+        }
+        $rank = $response->json();
+
+        return $rank[0]['tier'] ?? 'Unranked';
     }
 
     private function buildMatchAnalysisPrompt(array $match): string
